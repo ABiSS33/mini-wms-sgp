@@ -1,0 +1,11 @@
+{
+  "appId": "ru.miniwms.sgp",
+  "appName": "Мини-WMS СГП",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
