@@ -1,0 +1,83 @@
+name: Build Signed Android Release APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Bundle Offline Libraries into www/libs/
+        run: |
+          chmod +x scripts/fetch-libs.sh
+          ./scripts/fetch-libs.sh
+
+      - name: Verify Non-Empty Offline Libraries in www/libs/
+        run: |
+          for f in www/libs/tailwind.min.css www/libs/xlsx.full.min.js www/libs/lucide.min.js www/libs/html5-qrcode.min.js; do
+            if [ ! -s "$f" ] || [ "$(wc -c < "$f")" -lt 1024 ]; then
+              echo "ERROR: Offline library $f is missing or too small (<1KB)!"
+              exit 1
+            fi
+          done
+          echo "All offline libraries verified successfully:"
+          ls -lh www/libs/
+
+      - name: Install dependencies and sync Capacitor Android
+        run: |
+          npm ci || npm install
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Patch AndroidManifest.xml (CAMERA & usesCleartextTraffic)
+        run: |
+          python3 - << 'PY'
+          import re, pathlib
+          manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text(encoding="utf-8")
+          if 'android.permission.CAMERA' not in xml:
+              xml = xml.replace('</manifest>', '    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>')
+          if 'usesCleartextTraffic' not in xml:
+              xml = re.sub(r'<application\b', '<application android:usesCleartextTraffic="true"', xml, count=1)
+          manifest.write_text(xml, encoding="utf-8")
+          print("Patched AndroidManifest.xml successfully.")
+          PY
+
+      - name: Decode JKS Keystore from GitHub Secrets
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/app/release.keystore
+
+      - name: Build & Sign Release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file=release.keystore \
+            -Pandroid.injected.signing.store.password="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
+            -Pandroid.injected.signing.key.alias="${{ secrets.ANDROID_KEY_ALIAS }}" \
+            -Pandroid.injected.signing.key.password="${{ secrets.ANDROID_KEY_PASSWORD }}"
+
+      - name: Upload app-release.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-wms-app-release
+          path: android/app/build/outputs/apk/release/app-release.apk
