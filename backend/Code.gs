@@ -205,6 +205,17 @@ function mergeStates_(remote, incoming) {
     .slice(0, 500);
 
   merged.boxCounter = Math.max(Number(remote.boxCounter || 1001), Number(incoming.boxCounter || 1001));
+  if (remote.roleBindings || incoming.roleBindings) {
+    const rRb = Number(remote.roleBindingsUpdatedAt || 0);
+    const iRb = Number(incoming.roleBindingsUpdatedAt || 0);
+    if (remote.roleBindings && rRb > iRb) {
+      merged.roleBindings = remote.roleBindings;
+      merged.roleBindingsUpdatedAt = rRb;
+    } else if (incoming.roleBindings) {
+      merged.roleBindings = incoming.roleBindings;
+      merged.roleBindingsUpdatedAt = iRb || Date.now();
+    }
+  }
   if (remote.consumables || incoming.consumables) {
     const rTs = Number((remote.consumables && remote.consumables.updatedAt) || 0);
     const iTs = Number((incoming.consumables && incoming.consumables.updatedAt) || 0);
